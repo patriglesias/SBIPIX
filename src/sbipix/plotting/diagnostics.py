@@ -201,56 +201,68 @@ def plot_test_performance(sbipix_model, n_test=1000, n_theta=None, save=False,
     """
     if sbipix_model.means_test is None or sbipix_model.theta is None:
         raise ValueError("No test results found. Run test_performance() first.")
-    
-    if n_theta is None:
-        n_theta = 8 if sbipix_model.infer_z else 7
 
-    for i in range(n_theta):
-        p_true = sbipix_model.theta[:n_test, i]
-        p_pred = sbipix_model.means_test[:, i]
-        
-        g = sns.jointplot(x=p_true, y=p_pred, height=figsize[0], 
+    # means_test only has columns for the *predicted* parameters. When
+    # infer_z=False, z is a conditioning input rather than a predicted
+    # parameter, so it's dropped from theta at sbipix_model.z_col -- which
+    # is not necessarily the last column (e.g. add_agn=True appends f_agn/
+    # tau_agn after z). Build the true index into theta for each column of
+    # means_test rather than assuming means_test and theta line up 1:1.
+    if sbipix_model.infer_z:
+        theta_cols = list(range(sbipix_model.theta.shape[1]))
+    else:
+        theta_cols = [c for c in range(sbipix_model.theta.shape[1]) if c != sbipix_model.z_col]
+
+    if n_theta is None:
+        n_theta = len(theta_cols)
+    theta_cols = theta_cols[:n_theta]
+
+    for pred_idx, col in enumerate(theta_cols):
+        p_true = sbipix_model.theta[:n_test, col]
+        p_pred = sbipix_model.means_test[:, pred_idx]
+
+        g = sns.jointplot(x=p_true, y=p_pred, height=figsize[0],
                          label='Test data', legend=False)
-        
+
         # Add perfect prediction line
         x_range = np.arange(np.min(p_true), np.max(p_true), 0.01)
         g.plot_joint(sns.kdeplot, color="k", zorder=1, levels=6, label='KDE')
         g.ax_joint.plot(x_range, x_range, '-r', label='y=x', linewidth=2)
-        
+
         # Set labels
         g.set_axis_labels(
-            sbipix_model.labels[i] + ' (true)', 
-            sbipix_model.labels[i] + ' (predicted)', 
+            sbipix_model.labels[col] + ' (true)',
+            sbipix_model.labels[col] + ' (predicted)',
             fontsize=16
         )
-        
+
         # Add R² score
         r2_score = sm.r2_score(p_true, p_pred)
         g.ax_joint.text(
-            0.05, 0.95, f"R² = {r2_score:.3f}", 
-            transform=g.ax_joint.transAxes,
-            fontsize=14, 
-            bbox=dict(boxstyle='round', facecolor='white', alpha=0.8)
-        )
-        
-        # Add RMSE
-        rmse = np.sqrt(np.mean((p_true - p_pred)**2))
-        g.ax_joint.text(
-            0.05, 0.88, f"RMSE = {rmse:.3f}", 
+            0.05, 0.95, f"R² = {r2_score:.3f}",
             transform=g.ax_joint.transAxes,
             fontsize=14,
             bbox=dict(boxstyle='round', facecolor='white', alpha=0.8)
         )
-        
+
+        # Add RMSE
+        rmse = np.sqrt(np.mean((p_true - p_pred)**2))
+        g.ax_joint.text(
+            0.05, 0.88, f"RMSE = {rmse:.3f}",
+            transform=g.ax_joint.transAxes,
+            fontsize=14,
+            bbox=dict(boxstyle='round', facecolor='white', alpha=0.8)
+        )
+
         if save:
             if name is None:
                 suffix = 'tau' if sbipix_model.parametric else 'dirichlet'
-                filename = f'./plots/test_performance_{suffix}_{i}.pdf'
+                filename = f'./plots/test_performance_{suffix}_{col}.pdf'
             else:
-                filename = f'./plots/{name}{i}.pdf'
+                filename = f'./plots/{name}{col}.pdf'
             plt.savefig(filename, bbox_inches='tight', dpi=300)
             print(f"Saved plot to {filename}")
-        
+
         plt.show()
 
 

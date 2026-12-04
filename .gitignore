@@ -218,3 +218,10 @@ Thumbs.db
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+# Local COSMOS analysis: large data (catalogues, HDF5, trained models),
+# collaborator cutouts and generated figures. Not part of the package.
+# To commit a specific file from here anyway: git add -f <path>
+COSMOS_SAMPLE/
+COSMOS_AGN/
+resolved_clutch_sed_test_sample/
+resolved_clutch_sed_test_sample.zip
