@@ -21,7 +21,7 @@ from astropy.cosmology import FlatLambdaCDM
 
 from .utils.sed_utils import mag_conversion
 from .utils.cosmology import setup_cosmology
-from .train.simulator import generate_atlas_parametric
+from .train.simulator import generate_atlas_parametric, generate_atlas_dirichlet
 from .plotting.diagnostics import plot_test_performance
 
 
@@ -138,19 +138,17 @@ class sbipix():
         self.parametric = False  # Use Dirichlet by default
         self.both_masses = False
         self.remove_filters = None
+
+        # AGN torus component (parametric and Dirichlet SFH)
+        self.add_agn = False
         
         # Data arrays (initialized as None)
         self.obs = None
         self.theta = None
         self.mag = None
         
-        # Parameter labels (updated based on SFH type)
-        self.labels = [
-            'log($\\rm{M}_{*}/\\rm{M}_{\\odot}$)',
-            'log(SFR/($\\rm{M}_{\\odot}$/yr))',
-            '$t_{25\\%}$', '$t_{50\\%}$', '$t_{75\\%}$',
-            '[M/H]', 'Av', 'z'
-        ]
+        # Parameter labels, one per theta column; set by load_simulation()
+        self.labels = None
         
         # Observational realism parameters
         self.include_sigma = False
@@ -169,6 +167,7 @@ class sbipix():
         self.model_name = "posteriors.pkl"
         self.infer_z = True
         self.infer_z_integrated = False
+        self.z_col = None  # index of z within theta; set by load_simulation()
         
         # Results storage
         self.means_test = None
@@ -192,11 +191,12 @@ class sbipix():
         # Analysis type
         self.type = 'Resolved'  # 'Integrated' or 'Resolved'
 
-    def simulate(self, mass_max=12, mass_min=4, sfr_prior_type='SFRflat', 
-                 sfr_min=-9, sfr_max=2, ssfr_min=-12.0, ssfr_max=-7.5, 
-                 z_prior='flat', z_min=0.0, z_max=10.0, Z_min=-2.27, Z_max=0.4, 
-                 dust_model='Calzetti', dust_prior='flat', Av_min=0.0, Av_max=3.0, 
-                 tx_alpha=1.0, Nparam=3):
+    def simulate(self, mass_max=12, mass_min=4, sfr_prior_type='SFRflat',
+                 sfr_min=-9, sfr_max=2, ssfr_min=-12.0, ssfr_max=-7.5,
+                 z_prior='flat', z_min=0.0, z_max=10.0, Z_min=-2.27, Z_max=0.4,
+                 dust_model='Calzetti', dust_prior='flat', Av_min=0.0, Av_max=3.0,
+                 tx_alpha=1.0, Nparam=3, add_agn=False, f_agn_min=1e-5, f_agn_max=3.0,
+                 tau_agn_min=5.0, tau_agn_max=150.0):
         """
         Simulate a galaxy population using specified priors.
 
@@ -238,15 +238,34 @@ class sbipix():
             Alpha parameter for Dirichlet SFH prior (default: 1.0)
         Nparam : int, optional
             Number of SFH parameters for Dirichlet prior (default: 3)
+        add_agn : bool, optional
+            If True, add the FSPS Nenkova et al. (2008) AGN torus component
+            to each SED. Works with both parametric and Dirichlet SFHs.
+            Adds log10(f_agn) and log10(tau_agn) to theta, after z
+            (default: False)
+        f_agn_min, f_agn_max : float, optional
+            Prior range for the AGN luminosity fraction (FSPS `fagn`; AGN
+            luminosity relative to the bolometric stellar luminosity, can
+            exceed 1). Sampled log-uniformly, so must be > 0. Defaults follow
+            Leja et al. (2018) (default: 1e-5, 3.0)
+        tau_agn_min, tau_agn_max : float, optional
+            Prior range for the torus optical depth (FSPS `agn_tau`).
+            Sampled log-uniformly, so must be > 0. The Nenkova templates
+            cover 5-150; values outside that range are not covered by the
+            templates (default: 5.0, 150.0)
 
         Notes
         -----
         This method sets up priors using dense_basis and generates a library of
         simulated galaxies. For parametric SFH (τ-delayed), it uses generate_atlas_parametric.
-        For non-parametric SFH, it uses dense_basis.generate_atlas with Dirichlet priors.
+        For non-parametric SFH, it uses dense_basis.generate_atlas with Dirichlet priors
+        (or generate_atlas_dirichlet, an in-repo equivalent, when add_agn=True --
+        the external dense_basis.generate_atlas has no AGN support).
         """
         import dense_basis as db
-        
+
+        self.add_agn = add_agn
+
         # Set up priors
         priors = db.Priors()
         priors.mass_max = mass_max
@@ -274,15 +293,27 @@ class sbipix():
             generate_atlas_parametric(
                 priors, N_pregrid=self.n_simulation,
                 fname=self.atlas_name, store=True, path=self.atlas_path,
-                filter_list=self.filter_list, filt_dir=self.filter_path, 
-                norm_method='none'
+                filter_list=self.filter_list, filt_dir=self.filter_path,
+                norm_method='none', add_agn=add_agn, f_agn_min=f_agn_min,
+                f_agn_max=f_agn_max, tau_agn_min=tau_agn_min,
+                tau_agn_max=tau_agn_max
+            )
+        elif add_agn:
+            print("Generating non-parametric (Dirichlet) SFH atlas with AGN torus...")
+            generate_atlas_dirichlet(
+                priors, N_pregrid=self.n_simulation,
+                fname=self.atlas_name, store=True, path=self.atlas_path,
+                filter_list=self.filter_list, filt_dir=self.filter_path,
+                norm_method='none', add_agn=add_agn, f_agn_min=f_agn_min,
+                f_agn_max=f_agn_max, tau_agn_min=tau_agn_min,
+                tau_agn_max=tau_agn_max
             )
         else:
             print("Generating non-parametric (Dirichlet) SFH atlas...")
             db.generate_atlas(
                 N_pregrid=self.n_simulation, priors=priors,
                 fname=self.atlas_name, store=True, path=self.atlas_path,
-                filter_list=self.filter_list, filt_dir=self.filter_path, 
+                filter_list=self.filter_list, filt_dir=self.filter_path,
                 norm_method='none'
             )
 
@@ -302,6 +333,10 @@ class sbipix():
         Updates self.obs, self.theta, and self.labels based on the SFH type.
         For parametric SFH, parameters are [M*, M*_formed, SFR, τ, t_i, [M/H], A_V, z].
         For Dirichlet SFH, parameters are [M*, SFR, t_25%, t_50%, t_75%, [M/H], A_V, z].
+        If add_agn=True, [log10(f_agn), log10(tau_agn)] are appended after z
+        (stored/predicted in log space since both priors are sampled
+        log-uniformly and span several orders of magnitude, particularly
+        f_agn). self.z_col records z's index for infer_z=False.
         """
         import dense_basis as db
         
@@ -310,10 +345,18 @@ class sbipix():
         
         # Load atlas
         atlas = db.load_atlas(
-            self.atlas_name, N_pregrid=self.n_simulation, 
+            self.atlas_name, N_pregrid=self.n_simulation,
             N_param=nparam, path=self.atlas_path
         )
-        
+
+        # Read the AGN setting from the atlas file itself, so a saved atlas
+        # loads correctly even if simulate() wasn't called in this session.
+        atlas_has_agn = 'f_agn' in atlas
+        if self.add_agn and not atlas_has_agn:
+            print("Warning: add_agn=True, but the atlas has no AGN parameters; "
+                  "loading without AGN.")
+        self.add_agn = atlas_has_agn
+
         # Extract SEDs and convert to magnitudes
         zs = atlas['zval']
         atlas_seds = atlas['sed']
@@ -338,7 +381,7 @@ class sbipix():
             theta[:, 5] = atlas['met'][:, 0]  # [M/H]
             theta[:, 6] = atlas['dust'][:, 0]  # A_V
             theta[:, 7] = atlas['zval'][:, 0]  # z
-            
+
             self.labels = [
                 'log($\\rm{M}_{*}/\\rm{M}_{\\odot}$)',
                 'log($\\rm{M}_{*}^{\\rm{formed}}/\\rm{M}_{\\odot}$)',
@@ -346,6 +389,7 @@ class sbipix():
                 '$\\tau$ [Gyr]', '$t_i$ [Gyr]',
                 '[M/H]', 'Av', 'z'
             ]
+            self.z_col = theta.shape[1] - 1  # index of z within theta, before any AGN columns
         else:
             # Dirichlet SFH parameters
             theta = np.zeros((self.n_simulation, 8))
@@ -360,16 +404,36 @@ class sbipix():
             theta[:, 6] = atlas['dust'][:, 0]  # A_V
             theta[:, 7] = atlas['zval'][:, 0]  # z
 
+            self.labels = [
+                'log($\\rm{M}_{*}^{\\rm{formed}}/\\rm{M}_{\\odot}$)',
+                'log(SFR/($\\rm{M}_{\\odot}$/yr))',
+                '$t_{25\\%}$', '$t_{50\\%}$', '$t_{75\\%}$',
+                '[M/H]', 'Av', 'z'
+            ]
+
             # Add surviving stellar mass if requested
             if self.both_masses:
                 theta = np.concatenate((atlas['mstar'].reshape(-1,1), theta), axis=1)
+                self.labels = ['log($\\rm{M}_{*}/\\rm{M}_{\\odot}$)'] + self.labels
+
+            self.z_col = theta.shape[1] - 1  # index of z within theta, before any AGN columns
+
+        # AGN parameters go after z for both SFH types
+        if self.add_agn:
+            theta = np.concatenate(
+                (theta, np.log10(atlas['f_agn']).reshape(-1, 1),
+                 np.log10(atlas['tau_agn']).reshape(-1, 1)),
+                axis=1
+            )
+            self.labels = self.labels + ['log($f_{\\rm{AGN}}$)', 'log($\\tau_{\\rm{AGN}}$)']
 
         self.obs = obs
         self.theta = theta
 
         return obs, theta
     
-    def load_obs_features(self):
+    def load_obs_features(self,mean_file='mean_sigma_jades_res_bins.npy',std_file='std_sigma_jades_res_bins.npy'
+                          ,percentiles_file='percentiles_jades_res_bins.npy',limits_file='background_noise_hainline.npy'):
         """
         Loads observational features from pre-saved numpy files.
 
@@ -382,13 +446,13 @@ class sbipix():
         # Load observational features from the survey
 
         #mean of the distribution of noise in the galaxies for each filter and different bins of flux
-        self.mean_sigma_obs = np.load(self.filter_path+'mean_sigma_jades_res_bins.npy') 
+        self.mean_sigma_obs = np.load(self.filter_path+mean_file) 
         #std of the distribution of noise in the galaxies for each filter and different bins of flux
-        self.stds_sigma_obs = np.load(self.filter_path+'std_sigma_jades_res_bins.npy') 
+        self.stds_sigma_obs = np.load(self.filter_path+std_file) 
         #different bins of flux for each filter
-        self.percentiles = np.load(self.filter_path+'percentiles_jades_res_bins.npy')
+        self.percentiles = np.load(self.filter_path+percentiles_file)
         #1 sigma depth limits for each filter
-        self.limits=np.load(self.filter_path+'background_noise_hainline.npy') 
+        self.limits=np.load(self.filter_path+limits_file) 
         
         if self.remove_filters is not None:
                 self.mean_sigma_obs = self.mean_sigma_obs[:, [i for i in range(len(self.mean_sigma_obs[0,:])) if i not in self.remove_filters]]
@@ -645,21 +709,29 @@ class sbipix():
                 torch.as_tensor(obs[:n_max, :].astype(np.float32)).to(device)
             )
         else:
-            # Training without redshift inference
-            lower_bounds = torch.tensor(min_thetas[:-1], dtype=torch.float32)
-            upper_bounds = torch.tensor(max_thetas[:-1], dtype=torch.float32)
+            # Training without redshift inference. z is not necessarily the
+            # last theta column -- with add_agn=True, f_agn/tau_agn are
+            # appended after it -- so drop/condition on self.z_col rather
+            # than assuming index -1.
+            z_col = self.z_col
+            theta_no_z = np.delete(self.theta[:n_max, :], z_col, axis=1)
+            min_thetas_no_z = np.delete(np.asarray(min_thetas), z_col)
+            max_thetas_no_z = np.delete(np.asarray(max_thetas), z_col)
+
+            lower_bounds = torch.tensor(min_thetas_no_z, dtype=torch.float32)
+            upper_bounds = torch.tensor(max_thetas_no_z, dtype=torch.float32)
             bounds = Ut.BoxUniform(low=lower_bounds, high=upper_bounds, device=device)
-            
+
             anpe = Inference.SNPE(prior=bounds, density_estimator=maf_model, device=device)
-            
+
             # Concatenate redshift as input
             obs_with_z = np.concatenate([
-                obs[:n_max, :], 
-                np.reshape(self.theta[:n_max, -1], (n_max, 1))
+                obs[:n_max, :],
+                np.reshape(self.theta[:n_max, z_col], (n_max, 1))
             ], axis=1)
-            
+
             anpe.append_simulations(
-                torch.as_tensor(self.theta[:n_max, :-1].astype(np.float32)).to(device),
+                torch.as_tensor(theta_no_z.astype(np.float32)).to(device),
                 torch.as_tensor(obs_with_z.astype(np.float32)).to(device)
             )
 
@@ -726,7 +798,7 @@ class sbipix():
             obs = self.obs
 
         if not self.infer_z:
-            obs = np.concatenate([obs, np.reshape(self.theta[:, -1], (len(obs), 1))], axis=1)
+            obs = np.concatenate([obs, np.reshape(self.theta[:, self.z_col], (len(obs), 1))], axis=1)
 
         print(obs)
 

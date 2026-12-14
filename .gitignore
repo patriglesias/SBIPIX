@@ -195,7 +195,7 @@ cython_debug/
 #  that can be found at https://github.com/github/gitignore/blob/main/Global/VisualStudioCode.gitignore
 #  and can be added to the global gitignore or merged into this file. However, if you prefer, 
 #  you could uncomment the following to ignore the enitre vscode folder
- .vscode/
+.vscode/
 
 # OS generated files
 .DS_Store
@@ -218,3 +218,17 @@ Thumbs.db
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+# Local COSMOS analysis: large data (catalogues, HDF5, trained models),
+# collaborator cutouts and generated figures. Not part of the package.
+# To commit a specific file from here anyway: git add -f <path>
+COSMOS_SAMPLE/
+COSMOS_AGN/
+resolved_clutch_sed_test_sample/
+resolved_clutch_sed_test_sample.zip
+
+# Raw imaging and archives, wherever they are copied in the repo
+*.fits
+*.zip
+
+# Figures written by galaxy_maps (e.g. the examples/cosmos_resolved_inference.ipynb output folder)
+galaxy_maps*/
