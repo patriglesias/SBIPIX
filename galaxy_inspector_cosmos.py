@@ -3,11 +3,14 @@
 Interactive galaxy inspector for the COSMOS-Web resolved sample.
 
 Usage:
-    python galaxy_inspector_cosmos.py --id 229333
+    python galaxy_inspector_cosmos.py --id 229333 [--data path/to/cosmos_sample.hdf5]
 
 Or from a notebook:
     from galaxy_inspector_cosmos import run_inspector
-    run_inspector(229333)
+    run_inspector(229333, data='path/to/cosmos_sample.hdf5')
+
+The HDF5 file (format described in examples/cosmos_resolved_inference.ipynb)
+defaults to ./cosmos_sample.hdf5 in the current working directory.
 """
 
 import os, argparse
@@ -19,8 +22,8 @@ from matplotlib.widgets import Button, Slider
 import h5py
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
-BASE_DIR = '/Users/orestiszoumpoulakis/SBIPIX/COSMOS_SAMPLE'
-HDF5_PATH = os.path.join(BASE_DIR, 'cosmos_sample.hdf5')
+# Default input file; override with --data or run_inspector(..., data=...)
+HDF5_PATH = 'cosmos_sample.hdf5'
 
 # 7 parameters stored in posterior_tau/posteriors
 PARAM_LABELS = [
@@ -402,7 +405,14 @@ class GalaxyInspectorCosmos:
         self._draw_sed()
 
 
-def run_inspector(gal_id):
+def run_inspector(gal_id, data=None):
+    """Open the inspector for one galaxy; data is the HDF5 path (default: HDF5_PATH)."""
+    global HDF5_PATH
+    if data is not None:
+        HDF5_PATH = data
+    if not os.path.exists(HDF5_PATH):
+        raise FileNotFoundError(f'{HDF5_PATH} not found: pass the HDF5 file with --data '
+                                f'(or data=... from a notebook)')
     mpl.rcParams['font.family']      = 'serif'
     mpl.rcParams['mathtext.fontset'] = 'dejavuserif'
     return GalaxyInspectorCosmos(gal_id)
@@ -411,7 +421,7 @@ def run_inspector(gal_id):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--id', type=int, required=True, help='Galaxy ID')
+    parser.add_argument('--data', default=HDF5_PATH,
+                        help='Path to the galaxy HDF5 file (default: ./cosmos_sample.hdf5)')
     args = parser.parse_args()
-    mpl.rcParams['font.family']      = 'serif'
-    mpl.rcParams['mathtext.fontset'] = 'dejavuserif'
-    run_inspector(args.id)
+    run_inspector(args.id, data=args.data)
