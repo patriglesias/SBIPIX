@@ -195,7 +195,7 @@ cython_debug/
 #  that can be found at https://github.com/github/gitignore/blob/main/Global/VisualStudioCode.gitignore
 #  and can be added to the global gitignore or merged into this file. However, if you prefer, 
 #  you could uncomment the following to ignore the enitre vscode folder
- .vscode/
+.vscode/
 
 # OS generated files
 .DS_Store
@@ -225,3 +225,10 @@ COSMOS_SAMPLE/
 COSMOS_AGN/
 resolved_clutch_sed_test_sample/
 resolved_clutch_sed_test_sample.zip
+
+# Raw imaging and archives, wherever they are copied in the repo
+*.fits
+*.zip
+
+# Figures written by galaxy_maps (e.g. the examples/cosmos_resolved_inference.ipynb output folder)
+galaxy_maps*/
